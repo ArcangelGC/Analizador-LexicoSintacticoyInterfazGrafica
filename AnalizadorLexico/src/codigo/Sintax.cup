@@ -1,0 +1,158 @@
+package codigo;
+import java_cup.runtime.*;
+import java.util.ArrayList;
+import java.util.List;
+
+parser code {:
+    private List<String> errores = new ArrayList<>();
+    
+    public List<String> getErrores() {
+        return errores;
+    }
+
+    public void report_error(String message, Object info) {
+        StringBuilder error = new StringBuilder();
+        
+        if (info instanceof Symbol) {
+            Symbol s = (Symbol) info;
+            if (s.value != null && s.value instanceof LexerCup.TokenInfo) {
+                LexerCup.TokenInfo token = (LexerCup.TokenInfo) s.value;
+                error.append("Error en línea ").append(token.linea + 1)
+                     .append(", columna ").append(token.columna + 1)
+                     .append(": ");
+                
+                // Mensajes personalizados
+                if (message.contains("PUNTO_Y_COMA")) {
+                    error.append("Falta punto y coma (;)");
+                } else if (message.contains("INICIAR_PROGRAMA")) {
+                    error.append("El programa debe comenzar con 'iniciar-programa'");
+                } else if (message.contains("INICIAR_EJECUCION")) {
+                    error.append("Falta 'iniciar-ejecucion' después de 'iniciar-programa'");
+                } else if (message.contains("TERMINAR_EJECUCION")) {
+                    error.append("Falta 'terminar-ejecucion' al final del programa");
+                } else if (message.contains("LLAVE_IZQ")) {
+                    error.append("Falta '{' después de 'iniciar-ejecucion'");
+                } else if (message.contains("LLAVE_DER")) {
+                    error.append("Falta '}' para cerrar el bloque");
+                } else if (message.contains("error")) {
+                    // No añadir mensajes genéricos de "error"
+                } else {
+                    error.append(message);
+                }
+            } else {
+                error.append(message);
+            }
+        } else {
+            error.append(message);
+        }
+        
+        if (!error.toString().contains("error")) {
+            errores.add(error.toString());
+        }
+    }
+
+    public void report_fatal_error(String message, Object info) {
+        errores.add("Error fatal: " + message);
+    }
+:}
+
+/* Terminales */
+terminal 
+    INICIAR_PROGRAMA, INICIAR_EJECUCION, TERMINAR_EJECUCION,
+    SI, SINO, MIENTRAS, REPETIR, VECES,
+    AVANZAR, GIRAR_IZQUIERDA, COGER_ZUMBADOR, DEJAR_ZUMBADOR, APAGARSE,
+    FRENTE_LIBRE, FRENTE_BLOQUEADO, IZQUIERDA_LIBRE, IZQUIERDA_BLOQUEADA,
+    DERECHA_LIBRE, DERECHA_BLOQUEADA, JUNTO_A_ZUMBADOR, NO_JUNTO_A_ZUMBADOR,
+    PARENTESIS_IZQ, PARENTESIS_DER, LLAVE_IZQ, LLAVE_DER, PUNTO_Y_COMA,
+    NUMERO;
+
+/* No terminales */
+non terminal 
+    Programa, 
+    Bloque,
+    ComandoLista,
+    Comando, 
+    Condicion, 
+    EstructuraControl;
+
+/* Precedencias */
+precedence left SI, SINO;
+precedence left MIENTRAS, REPETIR;
+precedence left PUNTO_Y_COMA;
+
+start with Programa;
+
+Programa ::= 
+    INICIAR_PROGRAMA INICIAR_EJECUCION Bloque TERMINAR_EJECUCION PUNTO_Y_COMA
+    | INICIAR_PROGRAMA error {: 
+        errores.add("Error: Falta 'iniciar-ejecucion' después de 'iniciar-programa'");
+    :}
+    | INICIAR_PROGRAMA INICIAR_EJECUCION error TERMINAR_EJECUCION PUNTO_Y_COMA {: 
+        errores.add("Error: Bloque de ejecución incompleto o mal formado");
+    :}
+    | error TERMINAR_EJECUCION PUNTO_Y_COMA {: 
+        errores.add("Error: Estructura básica incompleta. Formato esperado:\n" +
+                   "  iniciar-programa\n" +
+                   "  iniciar-ejecucion {...}\n" +
+                   "  terminar-ejecucion;");
+    :}
+;
+
+Bloque ::= 
+    LLAVE_IZQ LLAVE_DER
+    | LLAVE_IZQ ComandoLista LLAVE_DER
+    | LLAVE_IZQ error LLAVE_DER {: 
+        errores.add("Error: Contenido inválido dentro del bloque");
+    :}
+;
+
+ComandoLista ::= 
+    Comando
+    | ComandoLista Comando
+;
+
+Comando ::= 
+    AVANZAR PUNTO_Y_COMA
+    | AVANZAR error {: errores.add("Falta punto y coma (;) después de 'avanzar'"); :}
+    | GIRAR_IZQUIERDA PUNTO_Y_COMA
+    | GIRAR_IZQUIERDA error {: errores.add("Falta punto y coma (;) después de 'girar-izquierda'"); :}
+    | COGER_ZUMBADOR PUNTO_Y_COMA
+    | COGER_ZUMBADOR error {: errores.add("Falta punto y coma (;) después de 'coger-zumbador'"); :}
+    | DEJAR_ZUMBADOR PUNTO_Y_COMA
+    | DEJAR_ZUMBADOR error {: errores.add("Falta punto y coma (;) después de 'dejar-zumbador'"); :}
+    | APAGARSE PUNTO_Y_COMA
+    | APAGARSE error {: errores.add("Falta punto y coma (;) después de 'apagarse'"); :}
+    | EstructuraControl
+    | Bloque 
+    | error PUNTO_Y_COMA
+;
+
+EstructuraControl ::= 
+    SI PARENTESIS_IZQ Condicion PARENTESIS_DER Bloque
+    | SI PARENTESIS_IZQ Condicion PARENTESIS_DER Bloque SINO Bloque
+    | MIENTRAS PARENTESIS_IZQ Condicion PARENTESIS_DER Bloque
+    | REPETIR NUMERO VECES Bloque
+    | SI error {: 
+        errores.add("Error: Estructura 'si' mal formada. Formato esperado: si (condición) {...}");
+    :}
+    | MIENTRAS error {: 
+        errores.add("Error: Estructura 'mientras' mal formada. Formato esperado: mientras (condición) {...}");
+    :}
+    | REPETIR error {: 
+        errores.add("Error: Estructura 'repetir' mal formada. Formato esperado: repetir N veces {...}");
+    :}
+;
+
+Condicion ::= 
+    FRENTE_LIBRE
+    | FRENTE_BLOQUEADO
+    | IZQUIERDA_LIBRE
+    | IZQUIERDA_BLOQUEADA
+    | DERECHA_LIBRE
+    | DERECHA_BLOQUEADA
+    | JUNTO_A_ZUMBADOR
+    | NO_JUNTO_A_ZUMBADOR
+    | error {: 
+        errores.add("Condición inválida");
+    :}
+;
